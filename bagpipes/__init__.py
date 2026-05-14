@@ -1,5 +1,8 @@
 from __future__ import print_function, division, absolute_import
 
+from . import version
+from .version import __version__
+
 from . import models
 from . import fitting
 from . import filters
