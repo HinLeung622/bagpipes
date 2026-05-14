@@ -142,7 +142,7 @@ class star_formation_history:
         self.mass_weighted_zmet = np.sum(self.live_frac_grid*self.ceh.grid,
                                         axis=(0,2))
         self.mass_weighted_zmet /= np.sum(self.live_frac_grid*self.ceh.grid)
-        self.mass_weighted_zmet *= config.metallicities
+        self.mass_weighted_zmet *= config.metallicities/config.solar_metallicity
         self.mass_weighted_zmet = np.sum(self.mass_weighted_zmet)
 
         self.tform = self.age_of_universe - self.mass_weighted_age

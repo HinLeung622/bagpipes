@@ -8,8 +8,8 @@ class chemical_enrichment_history(object):
 
     def __init__(self, model_comp, sfh_weights):
 
-        self.zmet_vals = config.metallicities
-        self.zmet_lims = config.metallicity_bins
+        self.zmet_vals = config.metallicities/config.solar_metallicity
+        self.zmet_lims = config.metallicity_bins/config.solar_metallicity
         self.alpha_Fe_vals = config.alpha_Fe
         self.alpha_Fe_lims = config.alpha_Fe_bins
 

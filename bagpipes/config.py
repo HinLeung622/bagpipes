@@ -53,6 +53,9 @@ age_sampling = 10**age_sampling
 # Timescale for the code to calculate SFRs over in years.
 sfr_timescale = 10**8  # This is 100 Myr by default
 
+# Define the solar metallicity scale. Default is the BC03 value at Z_solar = 0.02
+solar_metallicity = 0.02
+
 
 """ These variables tell the code where to find the raw stellar emission
 models, as well as some of their basic properties. """
@@ -61,8 +64,8 @@ try:
     # Name of the fits file storing the stellar models
     stellar_file = "bc03_miles_stellar_grids.fits"
 
-    # The metallicities of the stellar grids in units of Z_Solar
-    metallicities = np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
+    # The metallicities of the stellar grids in Z
+    metallicities = 0.02*np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
 
     # The wavelengths of the grid points in Angstroms
     wavelengths = fits.open(grid_dir + "/" + stellar_file)[-1].data
@@ -109,8 +112,8 @@ try:
     neb_cont_file = "bc03_miles_nebular_cont_grids_extended.fits"
     neb_line_file = "bc03_miles_nebular_line_grids_extended.fits"
 
-    # The metallicities of the nebular grids in units of Z_Solar
-    neb_metallicities = np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
+    # The metallicities of the nebular grids in Z
+    neb_metallicities = 0.02*np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
 
     # The alpha enhancement of the grid points in [alpha/Fe] (i.e. log10(alpha/Fe)* - log10(alpha/Fe)sol)
     neb_alpha_Fe = np.array([0.0])
@@ -236,10 +239,10 @@ section, they are for using the BPASS stellar population models.
     # Name of the fits file storing the stellar models
     stellar_file = "bpass_bin-imf135_300_stellar_grids.fits"
 
-    # The metallicities of the stellar grids in units of Z_Solar
+    # The metallicities of the stellar grids in Z
     metallicities = np.array([10**-5, 10**-4, 0.001, 0.002, 0.003, 0.004,
                               0.006, 0.008, 0.010, 0.014, 0.020, 0.030,
-                              0.040])/0.02
+                              0.040])
 
     # The wavelengths of the grid points in Angstroms
     wavelengths = fits.open(grid_dir + "/" + stellar_file)[-1].data

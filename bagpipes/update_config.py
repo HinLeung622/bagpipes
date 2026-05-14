@@ -14,7 +14,9 @@ stellar_grids = {
     'bc03_miles': "bc03_miles_stellar_grids.fits",               # default
     'knowles23_smiles': "knowles23_smiles_stellar_grids.fits",
     'BPASS_v2.2.1': "bpass_2.2.1_bin_imf135_300_stellar_grids.fits",
-    'BPASS_v2.3': "bpass_2.3_bin_imf135_300_stellar_grids.fits"
+    'BPASS_v2.3': "bpass_2.3_bin_imf135_300_stellar_grids.fits",
+    'FSPS': "fsps_default_stellar_grids.fits",
+    'cb19': "cb19_stellar_grids.fits",
 }
 neb_grids = {
     "bc03_miles": ["bc03_miles_nebular_cont_grids.fits", "bc03_miles_nebular_line_grids.fits"],
@@ -34,6 +36,8 @@ compatible_grids = {
     'knowles23_smiles': [],
     'BPASS_v2.2.1': ['BPASS_v2.2.1_imf135_300'],
     'BPASS_v2.3': [],
+    'FSPS': [],
+    'cb19': [],
 }
 
 
@@ -70,6 +74,11 @@ def which_grids():
     print('IGM grid:', config.igm_grid_name)
 
 def _change_stellar_grid(stellar_grid_name):
+    # check if the requested grid is the same as the current grid
+    if stellar_grid_name == config.stellar_grid_name:
+        return
+    
+    # check if the requested grid is within the accepted list of grids
     if stellar_grid_name not in stellar_grids.keys():
         raise ValueError(f"Invalid requested new stellar grid. Only accepting {list(stellar_grids.keys())}")
     
@@ -80,8 +89,8 @@ def _change_stellar_grid(stellar_grid_name):
             # Name of the fits file storing the stellar models
             config.stellar_file = stellar_grids[stellar_grid_name]
 
-            # The metallicities of the stellar grids in units of Z_Solar
-            config.metallicities = np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
+            # The metallicities of the stellar grids in Z
+            config.metallicities = 0.02*np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
 
             # The wavelengths of the grid points in Angstroms
             config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
@@ -121,8 +130,8 @@ def _change_stellar_grid(stellar_grid_name):
             # Name of the fits file storing the stellar models
             config.stellar_file = stellar_grids[stellar_grid_name]
 
-            # The metallicities of the stellar grids in units of Z_Solar
-            config.metallicities = fits.open(grid_dir + "/" + config.stellar_file)[-2].data
+            # The metallicities of the stellar grids in Z
+            config.metallicities = 0.02*fits.open(grid_dir + "/" + config.stellar_file)[-2].data
 
             # The wavelengths of the grid points in Angstroms
             config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
@@ -157,10 +166,10 @@ def _change_stellar_grid(stellar_grid_name):
             # Name of the fits file storing the stellar models
             config.stellar_file = stellar_grids[stellar_grid_name]
 
-            # The metallicities of the stellar grids in units of Z_Solar
+            # The metallicities of the stellar grids in Z
             config.metallicities = np.array([10**-5, 10**-4, 0.001, 0.002, 0.003, 0.004,
                                             0.006, 0.008, 0.010, 0.014, 0.020, 0.030,
-                                            0.040])/0.02
+                                            0.040])
 
             # The wavelengths of the grid points in Angstroms
             config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
@@ -199,8 +208,8 @@ def _change_stellar_grid(stellar_grid_name):
             # Name of the fits file storing the stellar models
             config.stellar_file = stellar_grids[stellar_grid_name]
 
-            # The metallicities of the stellar grids in units of Z_Solar
-            config.metallicities = fits.open(grid_dir + "/" + config.stellar_file)[-2].data
+            # The metallicities of the stellar grids in Z
+            config.metallicities = 0.02*fits.open(grid_dir + "/" + config.stellar_file)[-2].data
 
             # The wavelengths of the grid points in Angstroms
             config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
@@ -231,7 +240,91 @@ def _change_stellar_grid(stellar_grid_name):
         except IOError:
             print(fail_message)
 
+    elif stellar_grid_name == 'FSPS':
+        try:
+            # Name of the fits file storing the stellar models
+            config.stellar_file = stellar_grids[stellar_grid_name]
+
+            # The metallicities of the stellar grids in Z
+            config.metallicities = 0.0142*np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
+
+            # The wavelengths of the grid points in Angstroms
+            config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
+
+            # The ages of the grid points in Gyr
+            config.raw_stellar_ages = fits.open(grid_dir + "/" + config.stellar_file)[-2].data
+
+            # The alpha enhancement of the grid points in [alpha/Fe] (i.e. log10(alpha/Fe)* - log10(alpha/Fe)sol)
+            config.alpha_Fe = np.array([0.0])
+
+            # The fraction of stellar mass still living (1 - return fraction).
+            # Axis 0 runs over alpha/Fe, axis 1 runs over metallicity, axis 2 runs over age.
+            config.live_frac = np.expand_dims(fits.open(grid_dir + "/" + config.stellar_file)[-3].data.T, axis=0)
+
+            # The raw stellar grids, stored as a FITS HDUList.
+            # The different HDUs are the grids at different metallicities.
+            # Axis 0 of each grid runs over wavelength, axis 1 over age.
+            config.raw_stellar_grid = np.expand_dims(
+                np.array([hdu.data for hdu in fits.open(grid_dir + "/" + config.stellar_file)[1:8]]),
+                axis=0
+            )
+
+            # Set up edge positions for metallicity bins for stellar models.
+            config.metallicity_bins = make_bins(config.metallicities, make_rhs=True)[0]
+            config.metallicity_bins[0] = 0.
+            config.metallicity_bins[-1] = 10.
+
+            # set up edge positions for alpha/Fe bins for stellar models.
+            config.alpha_Fe_bins = np.array([0.0, 0.0])
+
+        except IOError:
+            print(fail_message)
+
+    elif stellar_grid_name == 'cb19':
+        try:
+            # Name of the fits file storing the stellar models
+            config.stellar_file = stellar_grids[stellar_grid_name]
+
+            # The metallicities of the stellar grids in Z
+            config.metallicities = np.array([0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.008, 0.01, 0.014, 0.017, 0.02, 0.03, 0.04, 0.06])
+
+            # The wavelengths of the grid points in Angstroms
+            config.wavelengths = fits.open(grid_dir + "/" + config.stellar_file)[-1].data
+
+            # The ages of the grid points in Gyr
+            config.raw_stellar_ages = fits.open(grid_dir + "/" + config.stellar_file)[-2].data
+
+            # The alpha enhancement of the grid points in [alpha/Fe] (i.e. log10(alpha/Fe)* - log10(alpha/Fe)sol)
+            config.alpha_Fe = np.array([0.0])
+
+            # The fraction of stellar mass still living (1 - return fraction).
+            # Axis 0 runs over alpha/Fe, axis 1 runs over metallicity, axis 2 runs over age.
+            config.live_frac = np.expand_dims(fits.open(grid_dir + "/" + config.stellar_file)[-3].data.T, axis=0)
+
+            # The raw stellar grids, stored as a FITS HDUList.
+            # The different HDUs are the grids at different metallicities.
+            # Axis 0 of each grid runs over wavelength, axis 1 over age.
+            config.raw_stellar_grid = np.expand_dims(
+                np.array([hdu.data for hdu in fits.open(grid_dir + "/" + config.stellar_file)[1:16]]),
+                axis=0
+            )
+
+            # Set up edge positions for metallicity bins for stellar models.
+            config.metallicity_bins = make_bins(config.metallicities, make_rhs=True)[0]
+            config.metallicity_bins[0] = 0.
+            config.metallicity_bins[-1] = 4.
+
+            # set up edge positions for alpha/Fe bins for stellar models.
+            config.alpha_Fe_bins = np.array([0.0, 0.0])
+
+        except IOError:
+            print(fail_message)
+
 def _change_neb_grid(nebular_grid_name):
+    # check if the requested grid is the same as the current grid
+    if nebular_grid_name == config.neb_grid_name:
+        return
+
     if nebular_grid_name not in neb_grids.keys():
         raise ValueError(f"Invalid requested new nebular grid. Only accepting {list(neb_grids.keys())}")
     
@@ -243,8 +336,8 @@ def _change_neb_grid(nebular_grid_name):
             config.neb_cont_file = "bc03_miles_nebular_cont_grids_extended.fits"
             config.neb_line_file = "bc03_miles_nebular_line_grids_extended.fits"
 
-            # The metallicities of the nebular grids in units of Z_Solar
-            config.neb_metallicities = np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
+            # The metallicities of the nebular grids in Z
+            config.neb_metallicities = 0.02*np.array([0.005, 0.02, 0.2, 0.4, 1., 2.5, 5.])
 
             # The alpha enhancement of the grid points in [alpha/Fe] (i.e. log10(alpha/Fe)* - log10(alpha/Fe)sol)
             config.neb_alpha_Fe = np.array([0.0])
@@ -307,10 +400,10 @@ def _change_neb_grid(nebular_grid_name):
             config.neb_cont_file = "bpass_2.2.1_bin_imf135_300_nebular_cont_grids.fits"
             config.neb_line_file = "bpass_2.2.1_bin_imf135_300_nebular_line_grids.fits"
 
-            # The metallicities of the nebular grids in units of Z_Solar
+            # The metallicities of the nebular grids in Z
             config.neb_metallicities = np.array([10**-5, 10**-4, 0.001, 0.002, 0.003, 0.004,
                               0.006, 0.008, 0.010, 0.014, 0.020, 0.030,
-                              0.040])/0.02
+                              0.040])
 
             # The alpha enhancement of the grid points in [alpha/Fe] (i.e. log10(alpha/Fe)* - log10(alpha/Fe)sol)
             config.neb_alpha_Fe = np.array([0.0])

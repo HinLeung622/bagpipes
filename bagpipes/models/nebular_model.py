@@ -169,9 +169,9 @@ class nebular(object):
                              in_grid.shape[3],
                              in_grid.shape[4]))
 
-        raw_zmet_lhs, raw_zmet_widths = utils.make_bins(config.neb_metallicities,
+        raw_zmet_lhs, raw_zmet_widths = utils.make_bins(config.neb_metallicities/config.solar_metallicity,
                                                         make_rhs=True)
-        zmet_lhs, zmet_widths = utils.make_bins(config.metallicities,
+        zmet_lhs, zmet_widths = utils.make_bins(config.metallicities/config.solar_metallicity,
                                                 make_rhs=True)
 
         # Force raw metallicities to span the full range of the stellar metallicity grid
