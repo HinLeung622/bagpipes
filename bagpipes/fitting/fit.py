@@ -36,6 +36,8 @@ try:
 except ImportError:
     rank = 0
 
+from .. import config
+from .. import version
 from .. import utils
 from .. import plotting
 
@@ -92,35 +94,78 @@ class fit(object):
         # A dictionary containing properties of the model to be saved.
         self.results = {}
 
+        # a dictonary containing the relevent configurations used during this fit
+        self.config = {
+            "bagpipes_version":version.version,
+            "max_redshift":str(config.max_redshift),
+            "R_spec":str(config.R_spec),
+            "R_phot":str(config.R_phot),
+            "R_other":str(config.R_other),
+            "solar_metallicity":str(config.solar_metallicity),
+            "stellar_grid_name":config.stellar_grid_name,
+            "neb_grid_name":config.neb_grid_name,
+            "dust_grid_name":config.dust_grid_name,
+            "igm_grid_name":config.igm_grid_name
+        }
+
         # If a posterior file already exists load it.
         if os.path.exists(self.fname[:-1] + ".h5"):
-            file = h5py.File(self.fname[:-1] + ".h5", "r")
-
-            self.posterior = posterior(self.galaxy, run=run,
-                                       n_samples=n_posterior)
-
-            # Check if this is an old deepdish format file
-            if 'DEEPDISH_IO_VERSION' in file.attrs:
-                self.fit_instructions = utils.convert_deepdish_group(file['fit_instructions'])
-            else:
-                fit_info_str = file.attrs["fit_instructions"]
-                fit_info_str = fit_info_str.replace("array", "np.array")
-                fit_info_str = fit_info_str.replace("float", "np.float")
-                fit_info_str = fit_info_str.replace("np.np.", "np.")
-                self.fit_instructions = eval(fit_info_str)
-
-            for k in file.keys():
-                if k != 'fit_instructions':
-                    self.results[k] = np.array(file[k])
-                    if np.sum(self.results[k].shape) == 1:
-                        self.results[k] = self.results[k][0]
-
-            if rank == 0:
-                print("\nResults loaded from " + self.fname[:-1] + ".h5\n")
+            self.load()
 
         # Set up the model which is to be fitted to the data.
         self.fitted_model = fitted_model(galaxy, self.fit_instructions,
                                          time_calls=time_calls)
+
+    def load(self):
+        # load an existing posterior .h5 file
+        file = h5py.File(self.fname[:-1] + ".h5", "r")
+
+        self.posterior = posterior(self.galaxy, run=self.run,
+                                    n_samples=self.n_posterior)
+
+        # load fit instructions
+        # Check if this is an old deepdish format file
+        if 'DEEPDISH_IO_VERSION' in file.attrs:
+            self.fit_instructions = utils.convert_deepdish_group(file['fit_instructions'])
+        else:
+            fit_info_str = file.attrs["fit_instructions"]
+            fit_info_str = fit_info_str.replace("array", "np.array")
+            fit_info_str = fit_info_str.replace("float", "np.float")
+            fit_info_str = fit_info_str.replace("np.np.", "np.")
+            self.fit_instructions = eval(fit_info_str)
+
+        # load config
+        if "config" not in file.attrs.keys():
+            warnings.warn("Posterior file does not have a bagpipes configuration. " 
+                            +  "Assuming current bagpipes configuration. " 
+                            + "Grids used might differ to those in the fit.")
+        else:
+            config_str = file.attrs["config"]
+            saved_config = eval(config_str)
+            for key in self.config:
+                if key not in saved_config.keys():
+                    warnings.warn(f"Posterior file does not have config entry {key}. " 
+                    + "Assuming current bagpipes configuration.")
+                elif self.config[key] != saved_config[key]:
+                    if key == "bagpipes_version":
+                        warnings.warn(
+                            f"This fit was performed in Bagpipes version {saved_config[key]}, "
+                            + f"currently using Bagpipes version {self.config[key]}"
+                            )
+                    else:
+                        warnings.warn(f"Loaded config for {key} is {saved_config[key]}, "
+                        + f"mismatching with current bagpipes config {self.config[key]}.")
+            self.config = saved_config
+
+        # load results
+        for k in file.keys():
+            if k not in ['fit_instructions', 'config']:
+                self.results[k] = np.array(file[k])
+                if np.sum(self.results[k].shape) == 1:
+                    self.results[k] = self.results[k][0]
+
+        if rank == 0:
+            print("\nResults loaded from " + self.fname[:-1] + ".h5\n")
 
     def fit(self, verbose=False, n_live=400, use_MPI=True,
             sampler="multinest", n_eff=0, discard_exploration=False,
@@ -247,6 +292,7 @@ class fit(object):
             # This is necessary for converting large arrays to strings
             np.set_printoptions(threshold=10**7)
             file.attrs["fit_instructions"] = str(self.fit_instructions)
+            file.attrs["config"] = str(self.config)
             np.set_printoptions(threshold=10**4)
 
             for k in self.results.keys():
