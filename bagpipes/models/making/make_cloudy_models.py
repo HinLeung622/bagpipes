@@ -100,13 +100,14 @@ def mpi_combine_array(core_array, total_len):
     return array
 
 
-def get_bagpipes_spectrum(age, zmet, spec_units="ergscma"):
+def get_bagpipes_spectrum(age, zmet, afe, spec_units="ergscma"):
     """ Makes a bagpipes burst model and returns the spectrum. """
     model_comp = {}
 
     burst = {}
     burst["age"] = age
-    burst["metallicity"] = zmet
+    burst["metallicity"] = zmet/config.solar_metallicity
+    burst["alpha_Fe"] = afe
     burst["massformed"] = 0.
 
     model_comp["burst"] = burst
@@ -119,11 +120,11 @@ def get_bagpipes_spectrum(age, zmet, spec_units="ergscma"):
     return model.spectrum
 
 
-def make_cloudy_sed_file(age, zmet):
+def make_cloudy_sed_file(age, zmet, afe):
     """ Saves a bagpipes spectrum in the correct format to the cloudy
     sed files directory. """
 
-    out_spectrum = get_bagpipes_spectrum(age, zmet, spec_units="mujy")
+    out_spectrum = get_bagpipes_spectrum(age, zmet, afe, spec_units="mujy")
 
     out_spectrum[:, 0] = 911.8/out_spectrum[:, 0]
 
@@ -132,29 +133,33 @@ def make_cloudy_sed_file(age, zmet):
     out_spectrum[out_spectrum[:, 1] <= 0., 1] = 9.9*10**-99
 
     np.savetxt(cloudy_data_path + "/SED/bagpipes_age_"
-               + "%.5f" % age + "_zmet_" + "%.3f" % zmet + ".sed",
+               + "%.5f" % age + "_zmet_" + "%.5f" % zmet + "_afe_" + "%.1f" % afe + ".sed",
                out_spectrum[::-1, :], header="Energy units: Rydbergs,"
                                              + " Flux units: erg/s/Hz")
 
 
-def make_cloudy_input_file(age, zmet, logU, path):
+def make_cloudy_input_file(age, zmet, afe, logU, path):
     """ Makes an instructions file for cloudy. """
+    ## TODO: Investigate how to add alpha/Fe into cloudy input config, 
+    ## currently still using the same values as [alpha/Fe] = 0
+
+    zmet_solar_old = 0.02
 
     # Copy file with emission line names to the correct directory
     if not os.path.exists(cloudy_data_path + "/pipes_cloudy_lines.txt"):
-        os.system("cp " + utils.install_dir + "/models/grids/cloudy_lines.txt "
-                  + cloudy_data_path + "/pipes_cloudy_lines.txt")
+        os.system("cp \"" + utils.install_dir + "/models/grids/cloudy_lines.txt\" \""
+                  + cloudy_data_path + "/pipes_cloudy_lines.txt\"")
 
     logQ = np.log10(4*np.pi*(10.**19)**2*100*2.9979*10**10*10**logU)
 
     f = open(path + "/cloudy_temp_files/logU_" + "%.1f" % logU
-             + "_zmet_" + "%.3f" % zmet + "/" + "%.5f" % age + ".in", "w+")
+             + "_afe_" + "%.1f" % afe + "_zmet_" + "%.5f" % zmet + "/" + "%.5f" % age + ".in", "w+")
 
     f.write("########################################\n")
 
     f.write("##### Input spectrum #####\n")
     f.write("table SED \"bagpipes_age_" + "%.5f" % age
-            + "_zmet_" + "%.3f" % zmet + ".sed\"\n")
+            + "_zmet_" + "%.5f" % zmet + "_afe_" + "%.1f" % afe + ".sed\"\n")
 
     f.write("########################################\n")
 
@@ -166,22 +171,22 @@ def make_cloudy_input_file(age, zmet, logU, path):
     f.write("radius 19.000 log\n")
     f.write("abundances old solar 84\n")
     f.write("grains ISM\n")
-    f.write("metals grains " + "%.3f" % zmet + "\n")
+    f.write("metals grains " + "%.5f" % (zmet/zmet_solar_old) + "\n")
 
     # Nitrogen abundances, -0.22 is the depletion factor, the final term
     # is to offset the "metals grains" command.
-    if np.log10(zmet) <= -0.63:
-        nitrogen_abund = -4.57 + np.log10(zmet) - 0.22 - np.log10(zmet)
+    if np.log10(zmet/zmet_solar_old) <= -0.63:
+        nitrogen_abund = -4.57 + np.log10(zmet/zmet_solar_old) - 0.22 - np.log10(zmet/zmet_solar_old)
 
     else:
-        nitrogen_abund = -3.94 + 2.*np.log10(zmet) - 0.22 - np.log10(zmet)
+        nitrogen_abund = -3.94 + 2.*np.log10(zmet/zmet_solar_old) - 0.22 - np.log10(zmet/zmet_solar_old)
 
     elements = ["magnesium", "sulphur", "calcium", "carbon", "oxygen",
                 "neon", "silicon", "argon", "iron", "nitrogen", "helium"]
 
     abundances = np.array([-5.12, -4.79, -8.16, -3.74, -3.29, -3.91, -5.45,
                            -5.44, -6.33, nitrogen_abund,
-                           np.log10(0.08096 + 0.02618*zmet)])
+                           np.log10(0.08096 + 0.02618*zmet/zmet_solar_old)])
 
     for i in range(len(elements)):
         f.write("element abundance " + elements[i] + " "
@@ -205,31 +210,41 @@ def make_cloudy_input_file(age, zmet, logU, path):
     f.close()
 
 
-def run_cloudy_model(age, zmet, logU, path):
+def run_cloudy_model(age, zmet, afe, logU, path):
     """ Run an individual cloudy model. """
 
-    make_cloudy_sed_file(age, zmet)
-    make_cloudy_input_file(age, zmet, logU, path)
+    # check if this model has already been ran
+    if os.path.isfile(path + "/cloudy_temp_files/"
+             + "logU_" + "%.1f" % logU + "_afe_" + "%.1f" % afe + "_zmet_" + "%.5f" % zmet + '/' + "%.5f" % age + '.lines'):
+        print('skipped')
+        return
+
+    make_cloudy_sed_file(age, zmet, afe)
+    make_cloudy_input_file(age, zmet, afe, logU, path)
     os.chdir(path + "/cloudy_temp_files/"
-             + "logU_" + "%.1f" % logU + "_zmet_" + "%.3f" % zmet)
+             + "logU_" + "%.1f" % logU + "_afe_" + "%.1f" % afe + "_zmet_" + "%.5f" % zmet)
 
     os.system(os.environ["CLOUDY_EXE"] + " -r " + "%.5f" % age)
     os.chdir("../../..")
 
 
-def extract_cloudy_results(age, zmet, logU, path):
+def extract_cloudy_results(age, zmet, afe, logU, path):
     """ Loads individual cloudy results from the output files and converts the
     units to L_sol/A for continuum, L_sol for lines. """
 
     cloudy_lines = np.loadtxt(path + "/cloudy_temp_files/"
                               + "logU_" + "%.1f" % logU
-                              + "_zmet_" + "%.3f" % zmet + "/" + "%.5f" % age
+                              + "_afe_" + "%.1f" % afe
+                              + "_zmet_" + "%.5f" % zmet 
+                              + "/" + "%.5f" % age
                               + ".lines", usecols=(1),
                               delimiter="\t", skiprows=2)
 
     cloudy_cont = np.loadtxt(path + "/cloudy_temp_files/"
-                             + "logU_" + "%.1f" % logU + "_zmet_"
-                             + "%.3f" % zmet + "/" + "%.5f" % age + ".econ",
+                             + "logU_" + "%.1f" % logU 
+                             + "_afe_" + "%.1f" % afe
+                             + "_zmet_" + "%.5f" % zmet 
+                             + "/" + "%.5f" % age + ".econ",
                              usecols=(0, 3, 8))[::-1, :]
 
     # wavelengths from microns to angstroms
@@ -242,7 +257,7 @@ def extract_cloudy_results(age, zmet, logU, path):
     cloudy_cont[:, 1] /= cloudy_cont[:, 0]
 
     # Get bagpipes input spectrum: angstroms, erg/s/A
-    input_spectrum = get_bagpipes_spectrum(age, zmet)
+    input_spectrum = get_bagpipes_spectrum(age, zmet, afe)
 
     # Total ionizing flux in the bagpipes model in erg/s
     ionizing_spec = input_spectrum[(input_spectrum[:, 0] <= 911.8), 1]
@@ -279,67 +294,74 @@ def compile_cloudy_grid(path):
                            + "/models/grids/cloudy_linewavs.txt")
 
     for logU in config.logU:
-        for zmet in config.metallicities:
+        for afe in config.alpha_Fe:
+            for zmet in config.metallicities:
 
-            print("logU: " + str(np.round(logU, 1))
-                  + ", zmet: " + str(np.round(zmet, 4)))
+                if os.path.isfile(path + "/cloudy_temp_files/grids/"
+                    + "zmet_" + str(zmet) + "_afe_" + str(afe) + "_logU_" + str(logU) + ".neb_lines"):
+                    continue
+                
+                print("logU: " + str(np.round(logU, 1))
+                    + ", alpha/Fe: " + str(np.round(afe, 1))
+                    + ", zmet: " + str(np.round(zmet, 5)))
 
-            mask = (config.age_sampling < age_lim)
-            contgrid = np.zeros((config.age_sampling[mask].shape[0]+1,
-                                 config.wavelengths.shape[0]+1))
+                mask = (config.age_sampling < age_lim)
+                contgrid = np.zeros((config.age_sampling[mask].shape[0]+1,
+                                    config.wavelengths.shape[0]+1))
 
-            contgrid[0, 1:] = config.wavelengths
-            contgrid[1:, 0] = config.age_sampling[config.age_sampling < age_lim]
+                contgrid[0, 1:] = config.wavelengths
+                contgrid[1:, 0] = config.age_sampling[config.age_sampling < age_lim]
 
-            linegrid = np.zeros((config.age_sampling[mask].shape[0]+1,
-                                line_wavs.shape[0]+1))
+                linegrid = np.zeros((config.age_sampling[mask].shape[0]+1,
+                                    line_wavs.shape[0]+1))
 
-            linegrid[0, 1:] = line_wavs
-            linegrid[1:, 0] = config.age_sampling[mask]
+                linegrid[0, 1:] = line_wavs
+                linegrid[1:, 0] = config.age_sampling[mask]
 
-            for i in range(config.age_sampling[mask].shape[0]):
-                age = config.age_sampling[mask][i]
-                cont_fluxes, line_fluxes = extract_cloudy_results(age*10**-9,
-                                                                  zmet, logU,
-                                                                  path)
+                for i in range(config.age_sampling[mask].shape[0]):
+                    age = config.age_sampling[mask][i]
+                    cont_fluxes, line_fluxes = extract_cloudy_results(age*10**-9,
+                                                                      zmet, afe, 
+                                                                      logU, path)
 
-                contgrid[i+1, 1:] = cont_fluxes
-                linegrid[i+1, 1:] = line_fluxes
+                    contgrid[i+1, 1:] = cont_fluxes
+                    linegrid[i+1, 1:] = line_fluxes
 
-            if not os.path.exists(path + "/cloudy_temp_files/grids"):
-                os.mkdir(path + "/cloudy_temp_files/grids")
+                if not os.path.exists(path + "/cloudy_temp_files/grids"):
+                    os.mkdir(path + "/cloudy_temp_files/grids")
 
-            np.savetxt(path + "/cloudy_temp_files/grids/"
-                       + "zmet_" + str(zmet) + "_logU_" + str(logU)
-                       + ".neb_lines", linegrid)
+                np.savetxt(path + "/cloudy_temp_files/grids/"
+                        + "zmet_" + str(zmet) + "_afe_" + str(afe) + "_logU_" + str(logU)
+                        + ".neb_lines", linegrid)
 
-            np.savetxt(path + "/cloudy_temp_files/grids/"
-                       + "zmet_" + str(zmet) + "_logU_" + str(logU)
-                       + ".neb_cont", contgrid)
+                np.savetxt(path + "/cloudy_temp_files/grids/"
+                        + "zmet_" + str(zmet) + "_afe_" + str(afe) + "_logU_" + str(logU)
+                        + ".neb_cont", contgrid)
 
     # Nebular grids
     list_of_hdus_lines = [fits.PrimaryHDU()]
     list_of_hdus_cont = [fits.PrimaryHDU()]
 
     for logU in config.logU:
-        for zmet in config.metallicities:
+        for afe in config.alpha_Fe:
+            for zmet in config.metallicities:
 
-            line_data = np.loadtxt(path + "/cloudy_temp_files/"
-                                   + "grids/zmet_" + str(zmet)
-                                   + "_logU_" + str(logU) + ".neb_lines")
+                line_data = np.loadtxt(path + "/cloudy_temp_files/"
+                                    + "grids/zmet_" + str(zmet) + "_afe_" + str(afe)
+                                    + "_logU_" + str(logU) + ".neb_lines")
 
-            hdu_line = fits.ImageHDU(name="zmet_" + "%.3f" % zmet + "_logU_"
-                                     + "%.1f" % logU, data=line_data)
+                hdu_line = fits.ImageHDU(name="zmet_" + "%.5f" % zmet + "_afe_" + "%.1f" % afe + "_logU_"
+                                        + "%.1f" % logU, data=line_data)
 
-            cont_data = np.loadtxt(path + "/cloudy_temp_files/"
-                                   + "grids/zmet_" + str(zmet)
-                                   + "_logU_" + str(logU) + ".neb_cont")
+                cont_data = np.loadtxt(path + "/cloudy_temp_files/"
+                                    + "grids/zmet_" + str(zmet) + "_afe_" + str(afe)
+                                    + "_logU_" + str(logU) + ".neb_cont")
 
-            hdu_cont = fits.ImageHDU(name="zmet_" + "%.3f" % zmet + "_logU_"
-                                     + "%.1f" % logU, data=cont_data)
+                hdu_cont = fits.ImageHDU(name="zmet_" + "%.5f" % zmet + "_afe_" + "%.1f" % afe + "_logU_"
+                                        + "%.1f" % logU, data=cont_data)
 
-            list_of_hdus_lines.append(hdu_line)
-            list_of_hdus_cont.append(hdu_cont)
+                list_of_hdus_lines.append(hdu_line)
+                list_of_hdus_cont.append(hdu_cont)
 
     hdulist_lines = fits.HDUList(hdus=list_of_hdus_lines)
     hdulist_cont = fits.HDUList(hdus=list_of_hdus_cont)
@@ -364,31 +386,36 @@ def run_cloudy_grid(path=None):
 
     ages = config.age_sampling[config.age_sampling < age_lim]
 
-    n_models = config.logU.shape[0]*ages.shape[0]*config.metallicities.shape[0]
+    n_models = config.logU.shape[0]*ages.shape[0]*config.metallicities.shape[0]*config.alpha_Fe.shape[0]
+    #n_models = 1*ages.shape[0]*config.metallicities.shape[0]*1
 
-    params = np.zeros((n_models, 3))
+    params = np.zeros((n_models, 4))
 
     n = 0
     for i in range(config.logU.shape[0]):
-        for j in range(config.metallicities.shape[0]):
+        for j in range(config.alpha_Fe.shape[0]):
+            for k in range(config.metallicities.shape[0]):
 
-            # Make directory to store cloudy inputs/outputs
-            if rank == 0:
-                if not os.path.exists(path + "/cloudy_temp_files/"
-                                      + "logU_" + "%.1f" % config.logU[i]
-                                      + "_zmet_" + "%.3f" % config.metallicities[j]):
+                # Make directory to store cloudy inputs/outputs
+                if rank == 0:
+                    if not os.path.exists(path + "/cloudy_temp_files/"
+                                        + "logU_" + "%.1f" % config.logU[i]
+                                        + "_afe_" + "%.1f" % config.alpha_Fe[j]
+                                        + "_zmet_" + "%.5f" % config.metallicities[k]):
 
-                    os.mkdir(path + "/cloudy_temp_files/"
-                             + "logU_" + "%.1f" % config.logU[i]
-                             + "_zmet_" + "%.3f" % config.metallicities[j])
+                        os.mkdir(path + "/cloudy_temp_files/"
+                                + "logU_" + "%.1f" % config.logU[i]
+                                + "_afe_" + "%.1f" % config.alpha_Fe[j]
+                                + "_zmet_" + "%.5f" % config.metallicities[k])
 
-            # Populate array of parameter values
-            for k in range(ages.shape[0]):
+                # Populate array of parameter values
+                for l in range(ages.shape[0]):
 
-                params[n, 0] = ages[k]
-                params[n, 1] = config.metallicities[j]
-                params[n, 2] = config.logU[i]
-                n += 1
+                    params[n, 0] = ages[l]
+                    params[n, 1] = config.metallicities[k]
+                    params[n, 2] = config.alpha_Fe[j]
+                    params[n, 3] = config.logU[i]
+                    n += 1
 
     # Assign models to cores
     thread_nos = mpi_split_array(np.arange(n_models))
@@ -397,13 +424,15 @@ def run_cloudy_grid(path=None):
     for n in thread_nos:
         age = params[n, 0]
         zmet = params[n, 1]
-        logU = params[n, 2]
+        afe = params[n, 2]
+        logU = params[n, 3]
 
-        print("logU: " + str(np.round(logU, 1)) + ", zmet: "
-              + str(np.round(zmet, 4)) + ", age: "
+        print("logU: " + str(np.round(logU, 1)) + ", alpha/Fe: "
+              + str(np.round(afe, 1)) + ", zmet: "
+              + str(np.round(zmet, 5)) + ", age: "
               + str(np.round(age*10**-9, 5)))
 
-        run_cloudy_model(age*10**-9, zmet, logU, path)
+        run_cloudy_model(age*10**-9, zmet, afe, logU, path)
 
     # Combine arrays of models assigned to cores, checks all is finished
     mpi_combine_array(thread_nos, n_models)

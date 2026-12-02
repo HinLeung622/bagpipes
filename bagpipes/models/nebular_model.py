@@ -266,7 +266,6 @@ class nebular(object):
 
             return out_grid
 
-        #print('alpha interp')
         # main interpolation
         out_grid = np.zeros((in_grid.shape[0],
                              config.alpha_Fe.shape[0],
@@ -279,7 +278,7 @@ class nebular(object):
         a_lhs, a_widths = utils.make_bins(config.alpha_Fe,
                                           make_rhs=True)
 
-        # Force raw metallicities to span the full range of the stellar metallicity grid
+        # Force raw alpha/Fe to span the full range of the stellar alpha/Fe grid
         if raw_a_lhs[0] > a_lhs[0]:
             raw_a_lhs[0] = a_lhs[0]
             raw_a_widths[0] = raw_a_lhs[1] - raw_a_lhs[0]
@@ -290,7 +289,7 @@ class nebular(object):
         start = 0
         stop = 0
 
-        # Loop over the new metallicity bins
+        # Loop over the new alpha/Fe bins
         for j in range(a_lhs.shape[0] - 1):
 
             # Find the first raw bin partially covered by the new bin
@@ -336,7 +335,7 @@ class nebular(object):
         ----------
 
         sfh_ceh : numpy.ndarray
-            2D array containing the desired star-formation and
+            3D array containing the desired star-formation and
             chemical evolution history.
 
         logU : float
@@ -356,7 +355,7 @@ class nebular(object):
         ----------
 
         sfh_ceh : numpy.ndarray
-            2D array containing the desired star-formation and
+            3D array containing the desired star-formation and
             chemical evolution history.
 
         logU : float
